@@ -84,7 +84,7 @@
   /* ================= الخادم ================= */
   async function api(fn, ...args) {
     const ctl = new AbortController();
-    const tm = setTimeout(() => ctl.abort(), fn === 'audio_put' ? 240000 : 35000);
+    const tm = setTimeout(() => ctl.abort(), fn === 'audio_put' || fn === 'admin_forms' ? 360000 : 35000);
     try {
       const r = await fetch(API_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ fn, args }), signal: ctl.signal, redirect: 'follow' });
       const j = await r.json();
@@ -888,7 +888,23 @@
   }
   async function adminGuest() {
     const r = await api('guest_forms');
-    if (!r.ok) return h('div', { class: 'card' }, h('h2', null, 'استمارات الضيوف'), h('p', { class: 'notice' }, (r.msg || '') + ' · افتح محرر Apps Script وشغّل setupGuestForms مرة وحدة.'));
+    if (!r.ok) {
+      const st = h('p', { class: 'muted small' }, 'ينصنع 12 استمارة Google Forms وملف ردود بحسابك. ياخذ 2–4 دقايق.');
+      const b = h('button', { class: 'btn primary', onclick: async () => {
+        b.disabled = true;
+        for (let i = 0; i < 4; i++) {
+          st.textContent = 'يصنع الاستمارات… لا تسد الصفحة';
+          try {
+            const x = await api('admin_forms', S.admin.key);
+            if (!x.ok) { st.textContent = 'ما اشتغل: ' + (x.msg || '') + (/(permission|صلاح|authoriz)/i.test(x.msg || '') ? ' · افتح المحرر وشغّل authorizeAll ووافق' : ''); b.disabled = false; return; }
+            st.textContent = 'انصنعت ' + x.made + ' من ' + x.total;
+            if (x.done) { toast('الاستمارات جاهزة ✓'); render(); return; }
+          } catch (e) { st.textContent = 'انقطع الاتصال، يحاول مرة ثانية…'; }
+        }
+        b.disabled = false;
+      } }, 'أنشئ استمارات الضيوف الآن');
+      return h('div', { class: 'card' }, h('h2', null, 'استمارات الضيوف'), h('p', { class: 'notice' }, r.msg || 'الاستمارات ما انصنعت بعد'), st, b);
+    }
     let Q = null; try { Q = await loadQR(); } catch (e) { }
     const qr = (t) => { if (!Q) return null; const q = Q(0, 'M'); q.addData(t); q.make(); return h('div', { class: 'qrbox', html: q.createSvgTag({ cellSize: 4, margin: 0, scalable: true }) }); };
     const hub = (location.origin.startsWith('http') ? location.origin + location.pathname.replace(/[^/]*$/, '') : 'https://oyuuuo463-boop.github.io/yes2026/') + 'guest/';

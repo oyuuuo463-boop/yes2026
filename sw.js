@@ -1,5 +1,5 @@
 /* يخلي الموقع يفتح ويشتغل بدون إنترنت بعد أول زيارة */
-const V = 'c1311caef6';
+const V = '0b4944b424';
 const SHELL = 'yes-shell-' + V, RT = 'yes-rt-v1';
 const PRECACHE = ["./", "index.html", "app.js", "agent.js", "data.js", "asr-worker.js", "manifest.webmanifest", "icon-192.png", "icon-512.png", "guest/index.html", "img/p024edc.jpg", "img/p0c3d2c.jpg", "img/p1177c7.jpg", "img/p1a4695.jpg", "img/p2005ae.jpg", "img/p38a898.jpg", "img/p3d97fd.jpg", "img/p4169d3.jpg", "img/p45de28.jpg", "img/p4a1a37.jpg", "img/p587b67.jpg", "img/p5d85cb.jpg", "img/p6c84ec.jpg", "img/p79185c.jpg", "img/p849950.jpg", "img/p88759c.jpg", "img/p9ca107.jpg", "img/pa4ee44.jpg", "img/pa6f727.jpg", "img/pa9cc10.jpg", "img/paa48cb.jpg", "img/pab14ba.jpg", "img/pb7c999.jpg", "img/pba119a.jpg", "img/pc18b78.jpg", "img/pdaf6ff.jpg", "img/pdd601f.jpg", "img/pdf9f00.jpg", "img/pe39053.jpg", "img/pe434b1.jpg", "img/pe6a689.jpg", "img/pe787f7.jpg", "img/pe7fded.jpg", "img/pec2de3.jpg", "img/pec85b9.jpg", "img/pef0ad3.jpg", "img/pf30af6.jpg", "img/pf55cea.jpg", "img/pf710ec.jpg", "img/pfc6058.jpg", "img/pffcc6f.jpg"];
 const RT_HOSTS = ['cdn.jsdelivr.net', 'fonts.googleapis.com', 'fonts.gstatic.com', 'cdnjs.cloudflare.com'];
