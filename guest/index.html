@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>استمارات الضيوف · قمة YES2026</title>
+<meta name="description" content="قيّم القمة والجلسات اللي حضرتها، واحصل على شهادة المشاركة">
+<meta name="theme-color" content="#0F5F5B">
+<link rel="icon" href="../icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600&family=Readex+Pro:wght@500;700&display=swap">
+<style>
+/* Layout: phone-first single column (max 640px): badge + certificate status on top, the required general form as the main action, then sessions grouped by day */
+:root{--bg:#F1F5F4;--surface:#fff;--sunk:#E4ECEA;--fg:#10292A;--muted:#56716F;--line:#D2DEDB;--primary:#0F5F5B;--primary-ink:#fff;--gold:#A87612;--gold-soft:#F5EAD2;--ok:#2C7A4C;--ok-soft:#DFF0E5;--danger:#A33A2E;
+  --fd:"Readex Pro","IBM Plex Sans Arabic",system-ui,-apple-system,"Segoe UI",Tahoma,sans-serif;--fb:"IBM Plex Sans Arabic",system-ui,-apple-system,"Segoe UI",Tahoma,sans-serif}
+@media (prefers-color-scheme:dark){:root{--bg:#0B1616;--surface:#122221;--sunk:#1A2E2D;--fg:#E3EEEC;--muted:#93AEAB;--line:#244140;--primary:#4DB2A8;--primary-ink:#05201E;--gold:#E2B24C;--gold-soft:#2D2614;--ok:#5DBB83;--ok-soft:#163222;--danger:#F07B6B;color-scheme:dark}}
+*{box-sizing:border-box}html,body{margin:0}
+body{background:var(--bg);color:var(--fg);font-family:var(--fb);font-size:17px;line-height:1.6;-webkit-text-size-adjust:100%}
+h1,h2,h3{font-family:var(--fd);line-height:1.3;margin:0;text-wrap:balance}p{margin:0}
+.wrap{max-width:640px;margin:0 auto;padding:calc(18px + env(safe-area-inset-top,0px)) max(14px,env(safe-area-inset-right,0px)) 48px max(14px,env(safe-area-inset-left,0px));display:flex;flex-direction:column;gap:14px}
+.hero{background:var(--primary);color:var(--primary-ink);border-radius:20px;padding:20px;display:flex;flex-direction:column;gap:6px}
+.hero h1{font-size:1.45rem}.hero p{opacity:.9;font-size:.92rem}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:16px;display:flex;flex-direction:column;gap:10px}
+.badge{display:flex;gap:8px;align-items:center}
+.badge input{flex:1;min-width:0;border:1px solid var(--line);background:var(--bg);border-radius:12px;padding:12px 14px;min-height:52px;font:inherit;color:inherit;direction:ltr;text-align:right}
+.btn{appearance:none;border:1px solid var(--line);background:var(--surface);color:var(--fg);border-radius:13px;min-height:52px;padding:10px 18px;font:inherit;font-weight:600;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:8px;text-decoration:none;text-align:center}
+.btn.primary{background:var(--primary);border-color:var(--primary);color:var(--primary-ink)}
+.btn:focus-visible,input:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+.status{border-radius:16px;padding:16px;display:grid;grid-template-columns:48px minmax(0,1fr);gap:12px;align-items:center}
+.status.ok{background:var(--ok-soft)}.status.no{background:var(--gold-soft)}
+.status .ic{width:48px;height:48px;border-radius:50%;display:grid;place-items:center;font-size:1.5rem;font-weight:700;background:var(--surface)}
+.status.ok .ic{color:var(--ok)}.status.no .ic{color:var(--gold)}
+.main-form{border:2px solid var(--primary)}
+.day-h{font-size:.85rem;color:var(--muted);font-weight:600;margin-top:4px}
+.forms{display:flex;flex-direction:column;gap:8px}
+.f{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:center;background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:12px 14px;text-decoration:none;color:inherit;min-height:60px}
+.f b{font-family:var(--fd);font-weight:500;line-height:1.4}
+.f .st{font-size:.8rem;font-weight:600;border-radius:999px;padding:3px 10px;background:var(--sunk);color:var(--muted);white-space:nowrap}
+.f.done{border-color:color-mix(in srgb,var(--ok) 45%,var(--line))}.f.done .st{background:var(--ok-soft);color:var(--ok)}
+.muted{color:var(--muted)}.small{font-size:.86rem}
+.notice{background:var(--gold-soft);border-radius:12px;padding:10px 14px;font-size:.9rem}
+.skel{height:60px;border-radius:14px;background:var(--sunk)}
+@media (prefers-reduced-motion:no-preference){.skel{animation:pl 1.2s infinite}@keyframes pl{50%{opacity:.5}}}
+</style>
+</head>
+<body>
+<main class="wrap" id="app">
+  <header class="hero"><h1>قيّم القمة، واحصل على شهادتك</h1><p>قمة ريادة الأعمال للشباب 2026 · قصر الثقافة، النجف الأشرف</p></header>
+  <div class="skel"></div><div class="skel"></div><div class="skel"></div>
+</main>
+<script>
+(function () {
+  'use strict';
+  var API = 'https://script.google.com/macros/s/AKfycbxqLFD6kprRmc6ueazF-dOpt5BB4GyDrh1jkTZWuQlYBjr-91U-krDHvRqICok480OqJw/exec';
+  var DAYS = { 1: 'جلسات اليوم الأول · 13 كانون الأول', 2: 'جلسات اليوم الثاني · 14 كانون الأول', 3: 'جلسات اليوم الثالث · 15 كانون الأول', 0: 'فعاليات طول القمة' };
+  var app = document.getElementById('app');
+  var qs = new URLSearchParams(location.search);
+  function norm(b) { return String(b || '').replace(/[٠-٩]/g, function (d) { return d.charCodeAt(0) - 0x660; }).replace(/\s+/g, ''); }
+  var badge = norm(qs.get('b') || qs.get('badge') || ls('yes_badge') || '');
+  var forms = null, cert = null, err = '';
+  function ls(k, v) { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) { return null; } }
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function get(params) { return fetch(API + '?' + params, { redirect: 'follow' }).then(function (r) { return r.json(); }); }
+  function link(f) { return badge && f.prefill ? f.prefill.replace('{BADGE}', encodeURIComponent(badge)) : f.url; }
+  function isDone(k) { return !!(cert && cert.ok && cert.done && cert.done.indexOf(k) >= 0); }
+
+  function render() {
+    var h = '<header class="hero"><h1>قيّم القمة، واحصل على شهادتك</h1><p>قمة ريادة الأعمال للشباب 2026 · قصر الثقافة، النجف الأشرف</p></header>';
+    h += '<div class="card"><label for="b" class="small muted">رقم بطاقة الضيف</label><form class="badge" id="bf"><input id="b" inputmode="numeric" autocomplete="off" placeholder="مثلاً 10234" value="' + esc(badge) + '"><button class="btn" type="submit">حفظ</button></form></div>';
+    if (err) h += '<p class="notice">' + esc(err) + '</p>';
+    if (badge && cert && cert.ok) {
+      h += cert.eligible
+        ? '<div class="status ok" role="status"><div class="ic">✓</div><div><h3>شهادتك جاهزة</h3><p class="small">عبّيت الاستمارة العامة' + (cert.sessions ? ' و' + cert.sessions + ' تقييم جلسة' : '') + '. ارجع لبطاقتك الإلكترونية وحمّل الشهادة.</p></div></div>'
+        : '<div class="status no" role="status"><div class="ic">!</div><div><h3>باقي خطوة وحدة للشهادة</h3><p class="small">عبّي «الاستمارة العامة» تحت (3 دقايق) حتى تطلع شهادة المشاركة.</p></div></div>';
+    } else if (!badge) {
+      h += '<p class="notice">اكتب رقم بطاقتك فوق حتى تنحسب استماراتك لشهادتك.</p>';
+    }
+    if (!forms) { h += '<div class="skel"></div><div class="skel"></div>'; app.innerHTML = h; bind(); return; }
+    var g = forms.filter(function (f) { return f.required; })[0];
+    if (g) {
+      h += '<a class="card main-form" href="' + esc(link(g)) + '" target="_blank" rel="noopener"><div style="display:flex;justify-content:space-between;gap:10px;align-items:center"><div><h2>' + esc(g.short || g.title) + '</h2><p class="small muted">مطلوبة للشهادة · 3 دقايق · رأيك يوصل للوزارات</p></div>' +
+        (isDone(g.key) ? '<span class="btn" style="pointer-events:none;color:var(--ok)">✓ تمت</span>' : '<span class="btn primary" style="pointer-events:none">ابدأ</span>') + '</div></a>';
+    }
+    [1, 2, 3, 0].forEach(function (d) {
+      var list = forms.filter(function (f) { return !f.required && Number(f.day) === d; });
+      if (!list.length) return;
+      h += '<div class="day-h">' + DAYS[d] + '</div><div class="forms">';
+      list.forEach(function (f) {
+        var dn = isDone(f.key);
+        h += '<a class="f' + (dn ? ' done' : '') + '" href="' + esc(link(f)) + '" target="_blank" rel="noopener"><b>' + esc(f.short || f.title) + '</b><span class="st">' + (dn ? '✓ تمت' : 'قيّم الجلسة') + '</span></a>';
+      });
+      h += '</div>';
+    });
+    h += '<p class="small muted" style="text-align:center">قيّم بس الجلسات اللي حضرتها. إجاباتك تنحلل مجمّعة بدون أسماء.</p>';
+    app.innerHTML = h; bind();
+  }
+  function bind() {
+    var f = document.getElementById('bf');
+    if (f) f.onsubmit = function (e) { e.preventDefault(); badge = norm(document.getElementById('b').value); ls('yes_badge', badge); cert = null; render(); check(); };
+  }
+  function check() {
+    if (!badge) return;
+    get('cert=' + encodeURIComponent(badge)).then(function (c) { cert = c; err = c.ok ? '' : (c.msg || ''); render(); }).catch(function () { render(); });
+  }
+  try { var c = JSON.parse(ls('yes_forms') || 'null'); if (c) forms = c; } catch (e) { }
+  if (badge) ls('yes_badge', badge);
+  render();
+  get('api=forms').then(function (r) { if (r.ok) { forms = r.forms; ls('yes_forms', JSON.stringify(forms)); err = ''; } else if (!forms) err = 'الاستمارات تنفتح قريباً.'; render(); })
+    .catch(function () { if (!forms) err = 'ماكو اتصال. جرّب بعد شوية.'; render(); });
+  check();
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) check(); });
+})();
+</script>
+</body>
+</html>
