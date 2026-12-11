@@ -272,7 +272,7 @@
           h('div', { class: 'ph' }, p.photo ? h('img', { src: p.photo, alt: '', loading: 'lazy' }) : initials(p.name)),
           h('div', null, h('b', null, p.name), h('small', null, p.role),
             h('div', { class: 'tags' }, p.tier === 'vvip' ? h('span', { class: 'tag vvip' }, 'VVIP') : null,
-              h('span', { class: 'tag' }, p.qs.length + ' أسئلة'), n ? h('span', { class: 'tag done' }, '✓ انقابل' + (n > 1 ? ' ×' + n : '')) : null)));
+              h('span', { class: 'tag' }, qCount(p) + ' سؤال'), n ? h('span', { class: 'tag done' }, '✓ انقابل' + (n > 1 ? ' ×' + n : '')) : null)));
       })));
     });
     if (!any) wrap.append(h('p', { class: 'empty' }, 'ماكو نتيجة. جرّب «شخصية أخرى» تحت.'));
@@ -302,7 +302,11 @@
       h('div', { class: 'group-h' }, h('h2', null, 'شخصية مو موجودة بالقائمة')),
       h('div', { class: 'others' },
         h('button', { class: 'person', onclick: () => startCustom('vip') }, h('div', { class: 'ph' }, icon('user')), h('div', null, h('b', null, 'شخصية VIP أخرى'), h('small', null, 'سفير، راعي، مستثمر، ممثل جهة'))),
-        h('button', { class: 'person', onclick: () => startCustom('vvip') }, h('div', { class: 'ph', style: 'color:var(--gold)' }, icon('shield')), h('div', null, h('b', null, 'شخصية VVIP أخرى'), h('small', null, 'وزير، محافظ، مسؤول رفيع: حچي قصير'))))));
+        h('button', { class: 'person', onclick: () => startCustom('vvip') }, h('div', { class: 'ph', style: 'color:var(--gold)' }, icon('shield')), h('div', null, h('b', null, 'شخصية VVIP أخرى'), h('small', null, 'وزير، محافظ، مسؤول رفيع: حچي قصير')))),
+      h('div', { class: 'group-h' }, h('h2', null, 'VIP حسب الجلسة'), h('span', { class: 'muted small' }, 'أسئلة الحوار نفسه')),
+      h('div', { class: 'others' }, Object.keys(DATA.sessions || {}).map((k) => { const ss = DATA.sessions[k];
+        return h('button', { class: 'person', onclick: () => startCustom('vip', k) }, h('div', { class: 'ph' }, icon('user')),
+          h('div', null, h('b', null, 'VIP · ' + ss.title), h('small', null, (ss.day ? DAYS[ss.day] + ' · ' : '') + ss.qs.length + ' أسئلة عن الحوار'))); }))));
   }
 
   /* ================= المقابلة ================= */
@@ -312,12 +316,15 @@
     const secs = [];
     if (p) secs.push({ title: 'أسئلة خاصة بـ' + p.name, qs: p.qs });
     else secs.push({ title: 'عن الشخصية', qs: DATA.generic[t] });
+    const sk = p ? p.skey : iv.skey, ss = sk && DATA.sessions && DATA.sessions[sk];
+    if (ss && t === 'vip') secs.push({ title: 'عن الحوار · ' + ss.title, qs: ss.qs });
     secs.push({ title: b.title, qs: b.qs });
     return secs;
   }
   const allQs = (iv) => buildSections(iv).flatMap((s) => s.qs);
-  function newIv(person, tier, custom) {
-    return { formId: uid(), personId: person.id, person: { id: person.id, name: person.name, role: person.role, photo: person.photo || null }, custom: !!custom,
+  const qCount = (p) => allQs({ tier: p.tier, personId: p.id, custom: false }).length;
+  function newIv(person, tier, custom, skey) {
+    return { formId: uid(), personId: person.id, person: { id: person.id, name: person.name, role: person.role, photo: person.photo || null }, custom: !!custom, skey: skey || null,
       tier, answers: {}, auto: {}, sugg: {}, heard: {}, segs: {}, notes: '', consent: false, recId: null, rec: null, cur: null, startedAt: Date.now() };
   }
   function startInterview(pid) {
@@ -325,12 +332,13 @@
     S.iv = newIv(p, p.tier);
     go('interview');
   }
-  function startCustom(tier) {
-    const nm = prompt(tier === 'vvip' ? 'اسم الشخصية (VVIP):' : 'اسم الشخصية (VIP):');
+  function startCustom(tier, skey) {
+    const st = skey && DATA.sessions[skey];
+    const nm = prompt(tier === 'vvip' ? 'اسم الشخصية (VVIP):' : 'اسم الشخصية (VIP' + (st ? ' · ' + st.title : '') + '):');
     if (!nm || !nm.trim()) return;
     const role = prompt('الصفة أو الجهة (اختياري):') || '';
     const id = 'x' + Math.abs([...normName(nm)].reduce((a, c) => (a * 31 + c.charCodeAt(0)) | 0, 7)).toString(36).slice(0, 6);
-    S.iv = newIv({ id, name: nm.trim(), role: role.trim() }, tier, true);
+    S.iv = newIv({ id, name: nm.trim(), role: (role.trim() || (st ? st.title : '')) }, tier, true, skey);
     go('interview');
   }
   async function resumeDraft(d) {
