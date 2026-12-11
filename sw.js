@@ -5,7 +5,13 @@ const PRECACHE = ["./", "index.html", "app.js", "agent.js", "data.js", "asr-work
 const RT_HOSTS = ['cdn.jsdelivr.net', 'fonts.googleapis.com', 'fonts.gstatic.com', 'cdnjs.cloudflare.com'];
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(SHELL).then((c) => c.addAll(PRECACHE)).then(() => self.skipWaiting()));
+  // نجيب كل ملف من الشبكة مباشرة (مو من كاش المتصفح أو الـCDN) حتى التحديث يوصل كامل
+  const fresh = async (c, u) => {
+    const r = await fetch(new Request(u + (u.includes('?') ? '&' : '?') + 'v=' + V, { cache: 'reload' }));
+    if (!r.ok) throw new Error('precache ' + u + ' ' + r.status);
+    await c.put(u, r);
+  };
+  e.waitUntil(caches.open(SHELL).then((c) => Promise.all(PRECACHE.map((u) => fresh(c, u)))).then(() => self.skipWaiting()));
 });
 self.addEventListener('activate', (e) => {
   e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k.startsWith('yes-shell-') && k !== SHELL).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
