@@ -1,0 +1,357 @@
+import { activities, groups, days } from './activities.js';
+
+const endpoint = 'https://script.google.com/macros/s/AKfycbxqLFD6kprRmc6ueazF-dOpt5BB4GyDrh1jkTZWuQlYBjr-91U-krDHvRqICok480OqJw/exec';
+const main = document.querySelector('#main');
+const notice = document.querySelector('#notice');
+const fmt = new Intl.DateTimeFormat('ar-IQ', { dateStyle: 'short', timeStyle: 'short', timeZone: 'Asia/Baghdad' });
+const normalize = (s) => s.trim().replace(/[ً-ْـ]/g, '').replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي').replace(/\s+/g, ' ');
+const pinDigits = (s) => s.trim().replace(/[٠-٩۰-۹]/g, (c) => String(c.charCodeAt(0) & 15));
+const state = { me: null, view: 'catalog', filter: 'sessions', pending: [], sent: [], next: null, activity: null, ready: false, syncing: false };
+
+function element(tag, attrs = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [key, value] of Object.entries(attrs)) {
+    if (value == null || value === false) continue;
+    if (key === 'class') node.className = value;
+    else if (key.startsWith('on')) node.addEventListener(key.slice(2), value);
+    else node.setAttribute(key, value === true ? '' : String(value));
+  }
+  node.append(...children.flat().filter((child) => child != null));
+  return node;
+}
+
+const button = (text, action, style = 'quiet') => element('button', { type: 'button', class: style, onclick: action }, text);
+let toastTimer;
+function toast(text) {
+  notice.textContent = text;
+  notice.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { notice.hidden = true; }, 5200);
+}
+
+const db = new Promise((resolve, reject) => {
+  const request = indexedDB.open('yes2026-guest-forms', 1);
+  request.onupgradeneeded = () => ['account', 'outbox', 'receipts'].forEach((store) => request.result.createObjectStore(store));
+  request.onsuccess = () => resolve(request.result);
+  request.onerror = () => reject(request.error);
+  request.onblocked = () => reject(new Error('Database unavailable'));
+});
+async function read(store, key) {
+  const connection = await db;
+  return new Promise((resolve, reject) => {
+    const table = connection.transaction(store).objectStore(store);
+    const request = key === undefined ? table.getAll() : table.get(key);
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+}
+async function write(stores, change) {
+  const connection = await db;
+  return new Promise((resolve, reject) => {
+    const tx = connection.transaction(stores, 'readwrite');
+    tx.oncomplete = resolve;
+    tx.onabort = () => reject(tx.error || new Error('Save aborted'));
+    change(tx);
+  });
+}
+async function api(fn, ...args) {
+  const ctrl = new AbortController();
+  const timeout = setTimeout(() => ctrl.abort(), 30000);
+  try {
+    const response = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({ fn, args }),
+      signal: ctrl.signal
+    });
+    if (!response.ok) throw new Error('Network request failed');
+    return await response.json();
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+async function refresh() {
+  const [pending, receipts] = await Promise.all([read('outbox'), read('receipts')]);
+  state.pending = pending.filter((row) => row.volunteerId === state.me?.id).sort((a, b) => a.ts.localeCompare(b.ts));
+  state.sent = receipts.filter((row) => row.volunteerId === state.me?.id).sort((a, b) => b.ts.localeCompare(a.ts));
+  updateTop();
+  if (state.view === 'outbox') paintOutbox();
+}
+
+function updateTop() {
+  const connection = document.querySelector('#connection');
+  connection.classList.toggle('offline', !navigator.onLine);
+  connection.textContent = navigator.onLine ? 'متصل' : 'بدون إنترنت';
+  document.querySelector('#pending').textContent = state.pending.length || '';
+  document.querySelector('#account').textContent = state.me?.name || 'دخول المتطوع';
+}
+
+async function sync() {
+  if (!state.me || !navigator.onLine || state.syncing) return;
+  state.syncing = true;
+  const account = state.me;
+  try {
+    const waiting = (await read('outbox')).filter((row) => row.volunteerId === account.id).sort((a, b) => a.ts.localeCompare(b.ts));
+    for (const row of waiting) {
+      if (state.me?.id !== account.id) break;
+      const result = await api('submit', { ...row, pin: account.pin, source: 'guest', type: 'guest', typeLabel: 'ضيف' });
+      if (!result.ok) {
+        const problem = result.code === 'auth' ? 'سجّل الدخول مرة ثانية حتى ينرسل الرد.' : 'تعذّر الاستلام. الرد بعده محفوظ بالجهاز.';
+        await write('outbox', (tx) => {
+          const store = tx.objectStore('outbox');
+          const current = store.get(row.id);
+          current.onsuccess = () => { if (current.result) store.put({ ...row, problem }, row.id); };
+        });
+        break;
+      }
+      await write(['outbox', 'receipts'], (tx) => {
+        tx.objectStore('receipts').put({ id: row.id, volunteerId: row.volunteerId, sessionTitle: row.sessionTitle, ts: row.ts }, row.id);
+        tx.objectStore('outbox').delete(row.id);
+      });
+    }
+  } catch {
+    // The pending records stay on-device until a later attempt is acknowledged.
+  } finally {
+    state.syncing = false;
+    await refresh().catch(() => {});
+  }
+}
+
+function display(view) {
+  state.view = view;
+  if (view === 'catalog') paintCatalog();
+  if (view === 'form') paintForm();
+  if (view === 'login') paintLogin();
+  if (view === 'outbox') paintOutbox();
+  if (view === 'account') paintAccount();
+  main.focus({ preventScroll: true });
+  window.scrollTo(0, 0);
+}
+function start(activity) {
+  if (!state.ready) {
+    toast('التخزين المحلي غير متاح. افتح الموقع بمتصفح عادي حتى تنگدر تحفظ الاستمارات.');
+    return;
+  }
+  state.activity = activity;
+  if (!state.me) {
+    state.next = 'form';
+    display('login');
+    return;
+  }
+  display('form');
+}
+function paintCatalog() {
+  const hero = element('section', { class: 'hero' },
+    element('p', { class: 'event' }, 'قمة ريادة الأعمال للشباب'),
+    element('h1', {}, 'استمارات الضيوف'),
+    element('p', { class: 'intro' }, 'اختار الفعالية اللي حضرها الضيف حتى تفتح أسئلتها.')
+  );
+  const filters = element('div', { class: 'filters', role: 'group', 'aria-label': 'نوع الفعالية' },
+    ...Object.entries(groups).map(([key, label]) => element('button', {
+      type: 'button', class: 'filter', 'aria-pressed': String(key === state.filter),
+      onclick: () => {
+        state.filter = key;
+        paintCatalog();
+        main.querySelector('.filter[aria-pressed=true]').focus({ preventScroll: true });
+      }
+    }, label)));
+  const heading = element('div', { class: 'section-head' }, element('h2', {}, 'اختار الفعالية'), filters);
+  const shown = activities.filter((activity) => activity.category === state.filter);
+  const sections = [...new Set(shown.map((activity) => activity.day))].map((day) => {
+    const cards = shown.filter((activity) => activity.day === day).map((activity) =>
+      element('button', { type: 'button', class: 'card', onclick: () => start(activity) },
+        element('strong', {}, activity.title), element('p', {}, activity.summary),
+        element('span', { class: 'action', 'aria-hidden': 'true' }, 'افتح الاستمارة ←')
+      ));
+    return element('section', { class: 'group' }, day ? element('h3', {}, days[day]) : null, element('div', { class: 'grid' }, cards));
+  });
+  main.replaceChildren(hero, heading, ...sections);
+}
+
+function panel(title, description, ...content) {
+  main.replaceChildren(element('section', { class: 'panel' },
+    button('← رجوع للفعاليات', () => display('catalog'), 'back'),
+    element('h1', {}, title),
+    element('p', { class: 'lede' }, description),
+    ...content
+  ));
+}
+
+function paintLogin() {
+  const name = element('input', { name: 'volunteer', id: 'volunteer', required: true, maxlength: 80, autocomplete: 'username' });
+  const pin = element('input', { name: 'pin', id: 'pin', required: true, type: 'password', inputmode: 'numeric', maxlength: 12, autocomplete: 'current-password' });
+  const submit = element('button', { class: 'primary', type: 'submit' }, 'تسجيل الدخول');
+  const error = element('p', { class: 'error', role: 'alert' });
+  const form = element('form', { class: 'box', onsubmit: async (event) => {
+    event.preventDefault();
+    submit.disabled = true;
+    error.textContent = '';
+    const typed = name.value.trim();
+    const code = pinDigits(pin.value);
+    try {
+      let account;
+      try {
+        if (!navigator.onLine) throw new Error('Offline');
+        const result = await api('login', typed, code);
+        if (!result.ok) {
+          error.textContent = result.msg || 'تعذّر تسجيل الدخول.';
+          return;
+        }
+        account = { id: result.id, name: result.name, pin: code };
+      } catch {
+        const cached = await read('account', 'last');
+        if (!cached || normalize(cached.name) !== normalize(typed) || cached.pin !== code) {
+          error.textContent = 'ما قدرنا نتصل بالخادم. أول تسجيل دخول على هالجهاز يحتاج إنترنت.';
+          return;
+        }
+        account = cached;
+      }
+      await write('account', (tx) => tx.objectStore('account').put(account, 'last'));
+      state.me = account;
+      await refresh();
+      const next = state.next || 'catalog';
+      state.next = null;
+      display(next);
+      sync();
+    } catch {
+      error.textContent = 'تعذّر حفظ الدخول على الجهاز.';
+    } finally {
+      submit.disabled = false;
+    }
+  } }, element('label', { for: 'volunteer' }, 'اسم المتطوع'), name,
+  element('label', { for: 'pin' }, 'الرمز'), pin, error, submit);
+  panel('دخول المتطوع', 'استخدم اسمك ورمزك. سجّل أول مرة بالإنترنت حتى تقدر تشتغل بعدها بدون نت.', form);
+}
+
+function paintAccount() {
+  if (!state.me) {
+    state.next = null;
+    display('login');
+    return;
+  }
+  panel('حساب المتطوع', state.me.name,
+    element('div', { class: 'actions' },
+      button('فتح الصادر', () => display('outbox'), 'primary'),
+      button('تسجيل الدخول بحساب آخر', () => { state.next = null; display('login'); })
+    )
+  );
+}
+
+function questionField(question, id) {
+  const legend = element('legend', {}, question.label,
+    question.kind === 'note' && !question.required ? element('span', { class: 'optional' }, 'اختياري') : null);
+  if (question.kind === 'note') {
+    return element('fieldset', { class: 'question' }, legend,
+      element('textarea', { name: id, maxlength: 900, required: question.required, 'aria-label': question.label }));
+  }
+  const rating = question.kind === 'rating';
+  const values = rating ? ['1', '2', '3', '4', '5'] : question.options;
+  return element('fieldset', { class: 'question' }, legend,
+    rating ? element('p', { class: 'help' }, '١ قليل · ٥ ممتاز') : null,
+    element('div', { class: 'options' }, ...values.map((value, i) =>
+      element('label', { class: 'option' },
+        element('input', { type: 'radio', name: id, value, required: i === 0 }),
+        rating ? Number(value).toLocaleString('ar-IQ') : value))));
+}
+
+function paintForm() {
+  const activity = state.activity;
+  const submit = element('button', { type: 'submit', class: 'primary' }, 'حفظ وإرسال الاستمارة');
+  const error = element('p', { class: 'error', role: 'alert' });
+  const fields = activity.questions.map(questionField);
+  const custom = activity.custom ? element('div', { class: 'box' },
+    element('label', { for: 'slot' }, activity.category === 'networking' ? 'اسم جلسة التشبيك أو الطاولة' : 'عنوان الورشة'),
+    element('input', { id: 'slot', name: 'slot', maxlength: 70, required: true, placeholder: activity.category === 'networking' ? 'مثلًا: طاولة التمويل · اليوم الأول' : 'اكتب عنوان الورشة من الجدول' })
+  ) : null;
+  const form = element('form', { onsubmit: async (event) => {
+    event.preventDefault();
+    const data = new FormData(event.currentTarget);
+    const slot = (data.get('slot') || '').trim();
+    if (activity.custom && !slot) {
+      error.textContent = 'اكتب اسم الفعالية حتى ينفرز ردّها بالسجل.';
+      form.elements.slot.focus();
+      return;
+    }
+    submit.disabled = true;
+    error.textContent = '';
+    const answers = {};
+    const labels = {};
+    activity.questions.forEach((question, i) => {
+      const id = 'q' + (i + 1);
+      const value = (data.get(String(i)) || '').trim();
+      if (value) {
+        answers[id] = value;
+        labels[id] = question.label;
+      }
+    });
+    const missing = activity.questions.findIndex((question, i) => question.required && !answers['q' + (i + 1)]);
+    if (missing !== -1) {
+      error.textContent = 'كمّل الجواب المطلوب حتى تحفظ الاستمارة.';
+      form.elements.namedItem(String(missing)).focus();
+      submit.disabled = false;
+      return;
+    }
+    const id = crypto.randomUUID();
+    const title = slot ? activity.title + ' · ' + slot : activity.title;
+    const payload = {
+      id, ts: new Date().toISOString(), volunteerId: state.me.id,
+      session: activity.id, sessionTitle: title, answers, labels
+    };
+    try {
+      await write('outbox', (tx) => tx.objectStore('outbox').put(payload, id));
+    } catch {
+      error.textContent = 'ما انحفظت الاستمارة على الجهاز. الأجوبة بعدها موجودة، جرّب مرة ثانية.';
+      submit.disabled = false;
+      return;
+    }
+    await refresh().catch(() => {});
+    display('outbox');
+    toast(navigator.onLine ? 'انحفظت الاستمارة بالجهاز. دا نحاول نرسلها.' : 'انحفظت الاستمارة وراح تنرسل من يرجع النت.');
+    sync();
+  } }, custom, ...fields, error, element('div', { class: 'actions' }, submit));
+  panel(activity.title, (activity.day ? days[activity.day] + ' · ' : '') + activity.summary, form);
+}
+
+function paintOutbox() {
+  const row = (record, sent) => element('div', { class: 'receipt' },
+    element('strong', {}, record.sessionTitle),
+    element('small', {}, fmt.format(new Date(record.ts)), ' · ',
+      sent ? 'وصلت إلى سجل الردود' : record.problem || 'محفوظة بالجهاز · بانتظار الإرسال'));
+  const description = state.me
+    ? 'الرد محفوظ على هذا الجهاز إلى أن يأكّد الخادم استلامه. إذا التطبيق مسدود افتحه عند رجوع النت.'
+    : 'سجّل دخول حتى تشوف الاستمارات المرتبطة بحسابك على هذا الجهاز.';
+  panel('صادر الاستمارات', description,
+    state.me ? element('div', { class: 'actions' },
+      button('إرسال المعلّق الآن', () => { if (navigator.onLine) sync(); else toast('الجهاز بدون إنترنت.'); }, 'primary'))
+      : button('دخول المتطوع', () => { state.next = 'outbox'; display('login'); }, 'primary'),
+    state.me ? element('section', { class: 'box' }, element('h2', {}, 'بانتظار الإرسال'),
+      ...(state.pending.length ? state.pending.map((record) => row(record, false)) : [element('p', {}, 'ماكو استمارات معلّقة.')])) : null,
+    state.sent.length ? element('section', { class: 'box' }, element('h2', {}, 'وصلت من هذا الجهاز'),
+      ...state.sent.slice(0, 12).map((record) => row(record, true))) : null
+  );
+}
+
+document.querySelector('#home').addEventListener('click', () => display('catalog'));
+document.querySelector('#outbox').addEventListener('click', () => display('outbox'));
+document.querySelector('#account').addEventListener('click', () => display('account'));
+window.addEventListener('online', () => { updateTop(); sync(); });
+window.addEventListener('offline', updateTop);
+window.addEventListener('pageshow', () => { updateTop(); sync(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) sync(); });
+setInterval(() => { if (state.pending.length) sync(); }, 15000);
+
+paintCatalog();
+updateTop();
+db.then(async () => {
+  state.me = await read('account', 'last') || null;
+  await refresh();
+  state.ready = true;
+  sync();
+}).catch(() => toast('التخزين المحلي غير متاح على هذا الجهاز.'));
+
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).catch(() => {
+    toast('تعذّر تجهيز فتح الموقع بدون نت. ابقَ متصلًا وأعد تحميل الصفحة.');
+  });
+}
