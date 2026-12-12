@@ -95,7 +95,7 @@ async function sync() {
     const waiting = (await read('outbox')).filter((row) => row.volunteerId === account.id).sort((a, b) => a.ts.localeCompare(b.ts));
     for (const row of waiting) {
       if (state.me?.id !== account.id) break;
-      const result = await api('submit', { ...row, pin: account.pin, source: 'guest', type: 'guest', typeLabel: 'ضيف' });
+      const result = await api('submit', { ...row, pin: account.pin, source: 'guest', type: 'guest', typeLabel: row.guestName ? 'ضيف · ' + row.guestName : 'ضيف' });
       if (!result.ok) {
         const problem = result.code === 'auth' ? 'سجّل الدخول مرة ثانية حتى ينرسل الرد.' : 'تعذّر الاستلام. الرد بعده محفوظ بالجهاز.';
         await write('outbox', (tx) => {
@@ -106,7 +106,7 @@ async function sync() {
         break;
       }
       await write(['outbox', 'receipts'], (tx) => {
-        tx.objectStore('receipts').put({ id: row.id, volunteerId: row.volunteerId, sessionTitle: row.sessionTitle, ts: row.ts }, row.id);
+        tx.objectStore('receipts').put({ id: row.id, volunteerId: row.volunteerId, sessionTitle: row.sessionTitle, guestName: row.guestName, ts: row.ts }, row.id);
         tx.objectStore('outbox').delete(row.id);
       });
     }
@@ -306,6 +306,17 @@ function questionField(question, id) {
     const open = element('button', { type: 'button', class: 'addnote', onclick: () => { open.replaceWith(field); box.focus(); } }, '＋ ' + question.label + ' (اختياري)');
     return open;
   }
+  if (question.kind === 'multi') {
+    const limit = (event) => {
+      const boxes = [...event.currentTarget.querySelectorAll('input')];
+      const picked = boxes.filter((b) => b.checked).length;
+      if (question.max) boxes.forEach((b) => { b.disabled = !b.checked && picked >= question.max; });
+    };
+    return element('fieldset', { class: 'question' }, element('legend', {}, question.label,
+      element('span', { class: 'optional' }, question.max ? 'اختار لحد ' + question.max : 'تكدر تختار أكثر من وحدة')),
+      element('div', { class: 'options', onchange: limit }, ...question.options.map((value) =>
+        element('label', { class: 'option' }, element('input', { type: 'checkbox', name: id, value }), value))));
+  }
   const rating = question.kind === 'rating';
   const values = rating ? ['1', '2', '3', '4', '5'] : question.options;
   return element('fieldset', { class: 'question' + (rating ? ' rating' : '') }, element('legend', {}, question.label),
@@ -330,9 +341,18 @@ function paintForm() {
     element('label', { for: 'slot' }, activity.category === 'networking' ? 'اسم جلسة التشبيك أو الطاولة' : 'عنوان الورشة'),
     element('input', { id: 'slot', name: 'slot', maxlength: 70, required: true, placeholder: activity.category === 'networking' ? 'مثلًا: طاولة التمويل · اليوم الأول' : 'اكتب عنوان الورشة من الجدول' })
   ) : null;
+  const guest = element('div', { class: 'box guestbox' },
+    element('label', { for: 'guest' }, 'اسم الضيف'),
+    element('input', { id: 'guest', name: 'guest', maxlength: 80, required: true, autocomplete: 'off', placeholder: 'اكتب اسم الضيف الثلاثي' }));
   const form = element('form', { onsubmit: async (event) => {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
+    const guestName = (data.get('guest') || '').trim().replace(/\s+/g, ' ');
+    if (!guestName) {
+      error.textContent = 'اكتب اسم الضيف أول شي.';
+      form.elements.guest.focus();
+      return;
+    }
     const slot = (data.get('slot') || '').trim();
     if (activity.custom && !slot) {
       error.textContent = 'اكتب اسم الفعالية حتى ينفرز ردّها بالسجل.';
@@ -341,11 +361,11 @@ function paintForm() {
     }
     submit.disabled = true;
     error.textContent = '';
-    const answers = {};
-    const labels = {};
+    const answers = { guest: guestName };
+    const labels = { guest: 'اسم الضيف' };
     activity.questions.forEach((question, i) => {
       const id = 'q' + (i + 1);
-      const value = (data.get(String(i)) || '').trim();
+      const value = question.kind === 'multi' ? data.getAll(String(i)).join('، ') : (data.get(String(i)) || '').trim();
       if (value) {
         answers[id] = value;
         labels[id] = question.label;
@@ -362,7 +382,7 @@ function paintForm() {
     const title = slot ? activity.title + ' · ' + slot : activity.title;
     const payload = {
       id, ts: new Date().toISOString(), volunteerId: state.me.id,
-      session: activity.id, sessionTitle: title, answers, labels
+      session: activity.id, sessionTitle: title, guestName, answers, labels
     };
     try {
       await write('outbox', (tx) => tx.objectStore('outbox').put(payload, id));
@@ -375,13 +395,13 @@ function paintForm() {
     display('outbox');
     toast(navigator.onLine ? 'انحفظت الاستمارة بالجهاز. دا نحاول نرسلها.' : 'انحفظت الاستمارة وراح تنرسل من يرجع النت.');
     sync();
-  } }, custom, ...fields, error, element('div', { class: 'actions' }, submit));
+  } }, guest, custom, ...fields, error, element('div', { class: 'actions' }, submit));
   panel(activity.title, (activity.day ? days[activity.day] + ' · ' : '') + (activity.from ? span(activity) + ' · ' : '') + activity.summary, form);
 }
 
 function paintOutbox() {
   const row = (record, sent) => element('div', { class: 'receipt' },
-    element('strong', {}, record.sessionTitle),
+    element('strong', {}, (record.guestName ? record.guestName + ' · ' : '') + record.sessionTitle),
     element('small', {}, fmt.format(new Date(record.ts)), ' · ',
       sent ? 'وصلت إلى سجل الردود' : record.problem || 'محفوظة بالجهاز · بانتظار الإرسال'));
   const description = state.me
