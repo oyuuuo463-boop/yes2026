@@ -300,11 +300,8 @@ function questionField(question, id) {
   if (question.kind === 'note') {
     const box = element('textarea', { name: id, maxlength: 900, required: question.required, 'aria-label': question.label, rows: 3 });
     const field = element('fieldset', { class: 'question note' }, element('legend', {}, question.label,
-      question.required ? null : element('span', { class: 'optional' }, 'اختياري')), box);
-    if (question.required) return field;
-    // الملاحظة الاختيارية مخفية ورا زر حتى تبقى الاستمارة قصيرة
-    const open = element('button', { type: 'button', class: 'addnote', onclick: () => { open.replaceWith(field); box.focus(); } }, '＋ ' + question.label + ' (اختياري)');
-    return open;
+      question.required ? null : element('span', { class: 'optional' }, 'كتابي · اختياري')), box);
+    return field;
   }
   if (question.kind === 'multi') {
     const limit = (event) => {

@@ -89,6 +89,7 @@ fieldset{min-inline-size:0}
 .guestbox{border:2px solid #2355ac;background:#f4f8ff}
 .guestbox label{font-weight:800;display:block;margin-block-end:6px}
 .option:has(input:disabled){opacity:.45;cursor:not-allowed}
+.question.note{border-inline-start:4px solid #2bb3a0}
 @media(max-width:900px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:620px){.wrap{width:calc(100% - 28px)}.top-inner{align-items:flex-start;flex-direction:column;gap:9px;padding-block:10px}.top-inner nav{width:100%;gap:6px}.connection{margin-inline-end:auto}.quiet{font-size:.79rem;padding-inline:8px}.mark{width:35px;height:35px;border-radius:11px}.hero{padding:22px;min-height:192px;border-radius:17px}.hero::after{width:290px;top:-25px;opacity:.75}main{padding-block:16px}.grid{grid-template-columns:1fr;gap:9px}.card{min-height:0;padding:13px 15px}.section-head{margin-block-start:20px}.filter{font-size:.82rem;padding-inline:10px}.box,.question{padding:12px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}.card:hover{transform:none}}
