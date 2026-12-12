@@ -294,21 +294,31 @@ function paintAccount() {
   );
 }
 
+const FACES = ['😞', '🙁', '😐', '🙂', '😍'];
+const FACE_WORDS = ['ضعيف', 'مقبول', 'زين', 'جيد جداً', 'ممتاز'];
 function questionField(question, id) {
-  const legend = element('legend', {}, question.label,
-    question.kind === 'note' && !question.required ? element('span', { class: 'optional' }, 'اختياري') : null);
   if (question.kind === 'note') {
-    return element('fieldset', { class: 'question' }, legend,
-      element('textarea', { name: id, maxlength: 900, required: question.required, 'aria-label': question.label }));
+    const box = element('textarea', { name: id, maxlength: 900, required: question.required, 'aria-label': question.label, rows: 3 });
+    const field = element('fieldset', { class: 'question note' }, element('legend', {}, question.label,
+      question.required ? null : element('span', { class: 'optional' }, 'اختياري')), box);
+    if (question.required) return field;
+    // الملاحظة الاختيارية مخفية ورا زر حتى تبقى الاستمارة قصيرة
+    const open = element('button', { type: 'button', class: 'addnote', onclick: () => { open.replaceWith(field); box.focus(); } }, '＋ ' + question.label + ' (اختياري)');
+    return open;
   }
   const rating = question.kind === 'rating';
   const values = rating ? ['1', '2', '3', '4', '5'] : question.options;
-  return element('fieldset', { class: 'question' }, legend,
-    rating ? element('p', { class: 'help' }, '١ قليل · ٥ ممتاز') : null,
+  return element('fieldset', { class: 'question' + (rating ? ' rating' : '') }, element('legend', {}, question.label),
     element('div', { class: 'options' }, ...values.map((value, i) =>
-      element('label', { class: 'option' },
-        element('input', { type: 'radio', name: id, value, required: i === 0 }),
-        rating ? Number(value).toLocaleString('ar-IQ') : value))));
+      element('label', { class: 'option' + (rating ? ' face' : '') },
+        element('input', { type: 'radio', name: id, value, required: i === 0, onchange: nextQuestion }),
+        rating ? [element('span', { class: 'emoji', 'aria-hidden': 'true' }, FACES[i]), element('span', {}, FACE_WORDS[i])] : value))));
+}
+// بعد ما يختار الجواب، ننزل للسؤال الجاي وحدنا
+function nextQuestion(event) {
+  const current = event.target.closest('.question, .addnote');
+  const next = current && current.nextElementSibling;
+  if (next && next.matches('.question, .addnote, .actions')) setTimeout(() => next.scrollIntoView({ behavior: 'smooth', block: 'center' }), 150);
 }
 
 function paintForm() {

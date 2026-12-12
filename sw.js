@@ -1,4 +1,4 @@
-const cacheName = 'yes-guest-agenda-20261212';
+const cacheName = 'yes-guest-simple-20261212';
 const base = new URL(self.registration.scope);
 const assets = ['./', './index.html', './guest-app.js', './activities.js', './styles.css', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
 const offlineFiles = new Set(assets.map((file) => new URL(file, base).href));
