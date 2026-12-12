@@ -1,4 +1,4 @@
-import { activities, groups, days } from './activities.js';
+import { activities, groups, days, networkingTimes } from './activities.js';
 
 const endpoint = 'https://script.google.com/macros/s/AKfycbxqLFD6kprRmc6ueazF-dOpt5BB4GyDrh1jkTZWuQlYBjr-91U-krDHvRqICok480OqJw/exec';
 const main = document.querySelector('#main');
@@ -6,7 +6,7 @@ const notice = document.querySelector('#notice');
 const fmt = new Intl.DateTimeFormat('ar-IQ', { dateStyle: 'short', timeStyle: 'short', timeZone: 'Asia/Baghdad' });
 const normalize = (s) => s.trim().replace(/[ً-ْـ]/g, '').replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي').replace(/\s+/g, ' ');
 const pinDigits = (s) => s.trim().replace(/[٠-٩۰-۹]/g, (c) => String(c.charCodeAt(0) & 15));
-const state = { me: null, view: 'catalog', filter: 'sessions', pending: [], sent: [], next: null, activity: null, ready: false, syncing: false };
+const state = { me: null, view: 'catalog', filter: 'schedule', day: 0, pending: [], sent: [], next: null, activity: null, ready: false, syncing: false };
 
 function element(tag, attrs = {}, ...children) {
   const node = document.createElement(tag);
@@ -141,6 +141,58 @@ function start(activity) {
   }
   display('form');
 }
+/* ===== التوقيتات: هسه / الجاية حسب ساعة الجهاز بتوقيت بغداد ===== */
+const toMin = (t) => { const [h, m] = t.split(':').map(Number); return h * 60 + m; };
+const clock = (t) => { let [h, m] = t.split(':').map(Number); const ap = h >= 12 ? 'م' : 'ص'; h = h % 12 || 12; return h + ':' + String(m).padStart(2, '0') + ' ' + ap; };
+const span = (a) => clock(a.from) + ' – ' + clock(a.to);
+function now() {
+  const d = new Date();
+  const day = { '2026-12-13': 1, '2026-12-14': 2, '2026-12-15': 3 }[d.toLocaleDateString('en-CA', { timeZone: 'Asia/Baghdad' })] || 0;
+  const hm = d.toLocaleTimeString('en-GB', { timeZone: 'Asia/Baghdad', hour: '2-digit', minute: '2-digit', hour12: false });
+  return { day, min: toMin(hm) };
+}
+function status(activity, n) {
+  if (!activity.from || !n.day) return '';
+  if (activity.day < n.day || (activity.day === n.day && toMin(activity.to) <= n.min)) return 'past';
+  if (activity.day === n.day && toMin(activity.from) <= n.min) return 'now';
+  return activity.day === n.day && toMin(activity.from) - n.min <= 45 ? 'soon' : '';
+}
+const BADGE = { now: 'هسه', soon: 'قريباً', past: 'خلصت' };
+const timed = activities.filter((a) => a.from).sort((a, b) => a.day - b.day || toMin(a.from) - toMin(b.from) || toMin(a.to) - toMin(b.to));
+const KIND = { sessions: 'جلسة حوارية', stage: 'مسرح', workshops: 'ورشة', networking: 'تشبيك', general: 'عام' };
+
+function activityCard(activity, n) {
+  const st = status(activity, n || now());
+  return element('button', { type: 'button', class: 'card' + (st ? ' is-' + st : ''), onclick: () => start(activity) },
+    activity.from ? element('span', { class: 'when' }, span(activity),
+      element('span', { class: 'kind' }, KIND[activity.category] || ''),
+      st ? element('span', { class: 'badge ' + st }, BADGE[st]) : null) : null,
+    element('strong', {}, activity.title), element('p', {}, activity.summary),
+    element('span', { class: 'action', 'aria-hidden': 'true' }, 'افتح الاستمارة ←'));
+}
+function nowStrip(n) {
+  if (!n.day) {
+    const left = Math.ceil((new Date('2026-12-13T10:00:00+03:00') - Date.now()) / 864e5);
+    return left > 0 ? element('p', { class: 'nowline' }, 'القمة تبدي بعد ' + left + (left === 1 ? ' يوم' : ' أيام') + ' · 13 كانون الأول 10:00 ص') : null;
+  }
+  const cur = timed.filter((a) => status(a, n) === 'now');
+  const later = timed.filter((a) => a.day === n.day && toMin(a.from) > n.min);
+  const next = later.filter((a) => a.from === (later[0] || {}).from);
+  if (!cur.length && !next.length) return element('p', { class: 'nowline' }, 'خلصت فعاليات ' + days[n.day].split(' · ')[0] + '. اختار «التقييم العام» للضيوف.');
+  return element('section', { class: 'group nowbox' },
+    cur.length ? element('h3', {}, 'هسه') : null, cur.length ? element('div', { class: 'grid' }, cur.map((a) => activityCard(a, n))) : null,
+    next.length ? element('h3', {}, 'الجاي · ' + clock(next[0].from)) : null, next.length ? element('div', { class: 'grid' }, next.map((a) => activityCard(a, n))) : null);
+}
+function paintSchedule(n) {
+  if (!state.day) state.day = n.day || 1;
+  const tabs = element('div', { class: 'filters daytabs', role: 'group', 'aria-label': 'اليوم' }, [1, 2, 3].map((d) =>
+    element('button', { type: 'button', class: 'filter', 'aria-pressed': String(state.day === d), onclick: () => { state.day = d; paintCatalog(); } }, days[d])));
+  const list = timed.filter((a) => a.day === state.day);
+  const net = networkingTimes[state.day];
+  return [tabs, element('section', { class: 'group' }, element('div', { class: 'grid' }, list.map((a) => activityCard(a, n)))),
+    net ? element('p', { class: 'nowline' }, 'جلسات التشبيك بهذا اليوم: ' + clock(net[0]) + ' – ' + clock(net[1]) + ' · استماراتها من تبويب «جلسات التشبيك».') : null];
+}
+
 function paintCatalog() {
   const hero = element('section', { class: 'hero' },
     element('p', { class: 'event' }, 'قمة ريادة الأعمال للشباب'),
@@ -157,17 +209,21 @@ function paintCatalog() {
       }
     }, label)));
   const heading = element('div', { class: 'section-head' }, element('h2', {}, 'اختار الفعالية'), filters);
-  const shown = activities.filter((activity) => activity.category === state.filter);
+  const n = now();
+  if (state.filter === 'schedule') {
+    main.replaceChildren(hero, nowStrip(n) || '', heading, ...paintSchedule(n));
+    return;
+  }
+  const shown = activities.filter((activity) => activity.category === state.filter)
+    .sort((a, b) => (a.day || 9) - (b.day || 9) || (a.from ? toMin(a.from) : 9999) - (b.from ? toMin(b.from) : 9999));
   const sections = [...new Set(shown.map((activity) => activity.day))].map((day) => {
-    const cards = shown.filter((activity) => activity.day === day).map((activity) =>
-      element('button', { type: 'button', class: 'card', onclick: () => start(activity) },
-        element('strong', {}, activity.title), element('p', {}, activity.summary),
-        element('span', { class: 'action', 'aria-hidden': 'true' }, 'افتح الاستمارة ←')
-      ));
+    const cards = shown.filter((activity) => activity.day === day).map((activity) => activityCard(activity, n));
     return element('section', { class: 'group' }, day ? element('h3', {}, days[day]) : null, element('div', { class: 'grid' }, cards));
   });
-  main.replaceChildren(hero, heading, ...sections);
+  main.replaceChildren(hero, nowStrip(n) || '', heading, ...sections);
 }
+// كل دقيقة نحدّث «هسه» إذا المتطوع على صفحة الفعاليات
+setInterval(() => { if (state.view === 'catalog' && !document.activeElement.matches('input,textarea')) { const y = window.scrollY; paintCatalog(); window.scrollTo(0, y); } }, 60000);
 
 function panel(title, description, ...content) {
   main.replaceChildren(element('section', { class: 'panel' },
@@ -310,7 +366,7 @@ function paintForm() {
     toast(navigator.onLine ? 'انحفظت الاستمارة بالجهاز. دا نحاول نرسلها.' : 'انحفظت الاستمارة وراح تنرسل من يرجع النت.');
     sync();
   } }, custom, ...fields, error, element('div', { class: 'actions' }, submit));
-  panel(activity.title, (activity.day ? days[activity.day] + ' · ' : '') + activity.summary, form);
+  panel(activity.title, (activity.day ? days[activity.day] + ' · ' : '') + (activity.from ? span(activity) + ' · ' : '') + activity.summary, form);
 }
 
 function paintOutbox() {
