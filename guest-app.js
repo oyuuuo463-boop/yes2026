@@ -71,10 +71,30 @@ async function api(fn, ...args) {
   }
 }
 
+// كل حساب سجّل دخول على هذا الجهاز ينحفظ (اسمه ورمزه) حتى تنرسل استماراته حتى لو دخل غيره بعده.
+const acctKey = (id) => 'acct:' + id;
+async function accounts() {
+  const connection = await db;
+  return new Promise((resolve, reject) => {
+    const out = {};
+    const request = connection.transaction('account').objectStore('account').openCursor();
+    request.onsuccess = () => {
+      const cursor = request.result;
+      if (!cursor) return resolve(out);
+      if (String(cursor.key).startsWith('acct:') && cursor.value?.id) out[cursor.value.id] = cursor.value;
+      cursor.continue();
+    };
+    request.onerror = () => reject(request.error);
+  });
+}
+
 async function refresh() {
-  const [pending, receipts] = await Promise.all([read('outbox'), read('receipts')]);
-  state.pending = pending.filter((row) => row.volunteerId === state.me?.id).sort((a, b) => a.ts.localeCompare(b.ts));
-  state.sent = receipts.filter((row) => row.volunteerId === state.me?.id).sort((a, b) => b.ts.localeCompare(a.ts));
+  const [pending, receipts, known] = await Promise.all([read('outbox'), read('receipts'), accounts()]);
+  if (state.me && !known[state.me.id]) known[state.me.id] = state.me;
+  state.known = known;
+  // كل الاستمارات المحفوظة على الجهاز تنعرض، مهما كان الحساب اللي داخل هسه
+  state.pending = pending.sort((a, b) => a.ts.localeCompare(b.ts));
+  state.sent = receipts.sort((a, b) => b.ts.localeCompare(a.ts));
   updateTop();
   if (state.view === 'outbox') paintOutbox();
 }
@@ -87,22 +107,32 @@ function updateTop() {
   document.querySelector('#account').textContent = state.me?.name || 'دخول المتطوع';
 }
 
+async function markProblem(row, problem) {
+  await write('outbox', (tx) => {
+    const store = tx.objectStore('outbox');
+    const current = store.get(row.id);
+    current.onsuccess = () => { if (current.result) store.put({ ...current.result, problem }, row.id); };
+  });
+}
+
 async function sync() {
-  if (!state.me || !navigator.onLine || state.syncing) return;
+  if (!navigator.onLine || state.syncing) return;
   state.syncing = true;
-  const account = state.me;
   try {
-    const waiting = (await read('outbox')).filter((row) => row.volunteerId === account.id).sort((a, b) => a.ts.localeCompare(b.ts));
+    const known = await accounts();
+    if (state.me) known[state.me.id] = state.me;
+    const waiting = (await read('outbox')).sort((a, b) => a.ts.localeCompare(b.ts));
     for (const row of waiting) {
-      if (state.me?.id !== account.id) break;
+      // كل استمارة تنرسل بحساب المتطوع اللي سوّاها، مو بالحساب الداخل هسه
+      const account = known[row.volunteerId];
+      if (!account) {
+        await markProblem(row, 'سجّل دخول بحسابك مرة وحدة على هذا الجهاز حتى تنرسل.');
+        continue;
+      }
       const result = await api('submit', { ...row, pin: account.pin, source: 'guest', type: 'guest', typeLabel: row.guestName ? 'ضيف · ' + row.guestName : 'ضيف' });
       if (!result.ok) {
-        const problem = result.code === 'auth' ? 'سجّل الدخول مرة ثانية حتى ينرسل الرد.' : 'تعذّر الاستلام. الرد بعده محفوظ بالجهاز.';
-        await write('outbox', (tx) => {
-          const store = tx.objectStore('outbox');
-          const current = store.get(row.id);
-          current.onsuccess = () => { if (current.result) store.put({ ...row, problem }, row.id); };
-        });
+        await markProblem(row, result.code === 'auth' ? 'رمز ' + account.name + ' تغيّر. سجّل دخول بيه مرة ثانية حتى تنرسل.' : 'تعذّر الاستلام. الاستمارة بعدها محفوظة بالجهاز.');
+        if (result.code === 'auth') continue;
         break;
       }
       await write(['outbox', 'receipts'], (tx) => {
@@ -118,7 +148,41 @@ async function sync() {
   }
 }
 
+/* ===== مسودة الاستمارة: كل جواب ينحفظ لحظياً حتى ما يضيع إذا انعمل ريفرش ===== */
+const DRAFT = 'yes2026-draft';
+function loadDraft() {
+  try { return JSON.parse(localStorage.getItem(DRAFT) || 'null'); } catch { return null; }
+}
+function clearDraft() {
+  try { localStorage.removeItem(DRAFT); } catch { /* التخزين مقفول */ }
+}
+function saveDraft(form, activity) {
+  const values = {};
+  for (const el of form.elements) {
+    if (!el.name || el.type === 'submit') continue;
+    if ((el.type === 'radio' || el.type === 'checkbox')) { if (el.checked) (values[el.name] ||= []).push(el.value); }
+    else if (el.value.trim()) values[el.name] = [el.value];
+  }
+  try {
+    if (Object.keys(values).length) localStorage.setItem(DRAFT, JSON.stringify({ activity: activity.id, values, ts: Date.now() }));
+    else clearDraft();
+  } catch { /* التخزين مقفول */ }
+}
+function fillDraft(form, draft) {
+  for (const [name, list] of Object.entries(draft.values || {})) {
+    for (const el of form.querySelectorAll('[name="' + CSS.escape(name) + '"]')) {
+      if (el.type === 'radio' || el.type === 'checkbox') el.checked = list.includes(el.value);
+      else el.value = list[0] || '';
+    }
+  }
+}
+
 function display(view) {
+  if (state.view === 'form' && view !== 'form' && !state.saved && loadDraft()) {
+    if (!confirm('عندك أجوبة بهاي الاستمارة ما انحفظت. تطلع وتمسحها؟')) return;
+    clearDraft();
+  }
+  state.saved = false;
   state.view = view;
   if (view === 'catalog') paintCatalog();
   if (view === 'form') paintForm();
@@ -189,7 +253,9 @@ function paintSchedule(n) {
     element('button', { type: 'button', class: 'filter', 'aria-pressed': String(state.day === d), onclick: () => { state.day = d; paintCatalog(); } }, days[d])));
   const list = timed.filter((a) => a.day === state.day);
   const net = networkingTimes[state.day];
-  return [tabs, element('section', { class: 'group' }, element('div', { class: 'grid' }, list.map((a) => activityCard(a, n)))),
+  const summit = activities.find((a) => a.id === 'summit');
+  return [summit ? element('section', { class: 'group nowbox' }, element('h3', {}, 'لأي ضيف · مرة وحدة'), element('div', { class: 'grid' }, activityCard(summit, n))) : null,
+    tabs, element('section', { class: 'group' }, element('div', { class: 'grid' }, list.map((a) => activityCard(a, n)))),
     net ? element('p', { class: 'nowline' }, 'جلسات التشبيك بهذا اليوم: ' + clock(net[0]) + ' – ' + clock(net[1]) + ' · استماراتها من تبويب «جلسات التشبيك».') : null];
 }
 
@@ -243,7 +309,8 @@ function paintLogin() {
     event.preventDefault();
     submit.disabled = true;
     error.textContent = '';
-    const typed = name.value.trim();
+    // «متطوع١» أو «متطوع1» تصير «متطوع 1» مثل ما مكتوب بالحسابات
+    const typed = pinDigits(name.value).replace(/([^\d\s])(\d)/g, '$1 $2').replace(/\s+/g, ' ').trim();
     const code = pinDigits(pin.value);
     try {
       let account;
@@ -251,19 +318,23 @@ function paintLogin() {
         if (!navigator.onLine) throw new Error('Offline');
         const result = await api('login', typed, code);
         if (!result.ok) {
-          error.textContent = result.msg || 'تعذّر تسجيل الدخول.';
+          error.textContent = (result.msg || 'تعذّر تسجيل الدخول.') + ' اكتب الاسم مثل ما مكتوب بالضبط، مثلاً: متطوع 7';
           return;
         }
         account = { id: result.id, name: result.name, pin: code };
       } catch {
-        const cached = await read('account', 'last');
-        if (!cached || normalize(cached.name) !== normalize(typed) || cached.pin !== code) {
-          error.textContent = 'ما قدرنا نتصل بالخادم. أول تسجيل دخول على هالجهاز يحتاج إنترنت.';
+        // بدون نت: أي حساب سبق ودخل على هذا الجهاز يكدر يدخل
+        const cached = Object.values(await accounts()).find((a) => normalize(a.name) === normalize(typed) && a.pin === code);
+        if (!cached) {
+          error.textContent = 'ما قدرنا نتصل بالخادم. أول تسجيل دخول لكل حساب على هالجهاز يحتاج إنترنت.';
           return;
         }
         account = cached;
       }
-      await write('account', (tx) => tx.objectStore('account').put(account, 'last'));
+      await write('account', (tx) => {
+        tx.objectStore('account').put(account, 'last');
+        tx.objectStore('account').put(account, acctKey(account.id));
+      });
       state.me = account;
       await refresh();
       const next = state.next || 'catalog';
@@ -316,10 +387,11 @@ function questionField(question, id) {
   }
   const rating = question.kind === 'rating';
   const values = rating ? ['1', '2', '3', '4', '5'] : question.options;
-  return element('fieldset', { class: 'question' + (rating ? ' rating' : '') }, element('legend', {}, question.label),
+  return element('fieldset', { class: 'question' + (rating ? ' rating' : '') }, element('legend', {}, question.label,
+    question.optional ? element('span', { class: 'optional' }, 'اختياري') : null),
     element('div', { class: 'options' }, ...values.map((value, i) =>
       element('label', { class: 'option' + (rating ? ' face' : '') },
-        element('input', { type: 'radio', name: id, value, required: i === 0, onchange: nextQuestion }),
+        element('input', { type: 'radio', name: id, value, required: i === 0 && !question.optional, onchange: nextQuestion }),
         rating ? [element('span', { class: 'emoji', 'aria-hidden': 'true' }, FACES[i]), element('span', {}, FACE_WORDS[i])] : value))));
 }
 // بعد ما يختار الجواب، ننزل للسؤال الجاي وحدنا
@@ -383,35 +455,48 @@ function paintForm() {
     };
     try {
       await write('outbox', (tx) => tx.objectStore('outbox').put(payload, id));
+      // نتأكد إنها فعلاً انكتبت قبل ما نمسح المسودة
+      if (!(await read('outbox', id))) throw new Error('not stored');
     } catch {
       error.textContent = 'ما انحفظت الاستمارة على الجهاز. الأجوبة بعدها موجودة، جرّب مرة ثانية.';
       submit.disabled = false;
       return;
     }
+    clearDraft();
+    state.saved = true;
     await refresh().catch(() => {});
     display('outbox');
     toast(navigator.onLine ? 'انحفظت الاستمارة بالجهاز. دا نحاول نرسلها.' : 'انحفظت الاستمارة وراح تنرسل من يرجع النت.');
     sync();
   } }, guest, custom, ...fields, error, element('div', { class: 'actions' }, submit));
+  const draft = loadDraft();
+  if (draft && draft.activity === activity.id) fillDraft(form, draft);
+  else if (draft) clearDraft();
+  const keep = () => saveDraft(form, activity);
+  form.addEventListener('input', keep);
+  form.addEventListener('change', keep);
   panel(activity.title, (activity.day ? days[activity.day] + ' · ' : '') + (activity.from ? span(activity) + ' · ' : '') + activity.summary, form);
 }
 
 function paintOutbox() {
+  const who = (record) => {
+    const owner = state.known?.[record.volunteerId];
+    return owner && owner.id !== state.me?.id ? ' · ' + owner.name : '';
+  };
   const row = (record, sent) => element('div', { class: 'receipt' },
     element('strong', {}, (record.guestName ? record.guestName + ' · ' : '') + record.sessionTitle),
-    element('small', {}, fmt.format(new Date(record.ts)), ' · ',
+    element('small', {}, fmt.format(new Date(record.ts)), who(record), ' · ',
       sent ? 'وصلت إلى سجل الردود' : record.problem || 'محفوظة بالجهاز · بانتظار الإرسال'));
-  const description = state.me
-    ? 'الرد محفوظ على هذا الجهاز إلى أن يأكّد الخادم استلامه. إذا التطبيق مسدود افتحه عند رجوع النت.'
-    : 'سجّل دخول حتى تشوف الاستمارات المرتبطة بحسابك على هذا الجهاز.';
-  panel('صادر الاستمارات', description,
-    state.me ? element('div', { class: 'actions' },
-      button('إرسال المعلّق الآن', () => { if (navigator.onLine) sync(); else toast('الجهاز بدون إنترنت.'); }, 'primary'))
-      : button('دخول المتطوع', () => { state.next = 'outbox'; display('login'); }, 'primary'),
-    state.me ? element('section', { class: 'box' }, element('h2', {}, 'بانتظار الإرسال'),
-      ...(state.pending.length ? state.pending.map((record) => row(record, false)) : [element('p', {}, 'ماكو استمارات معلّقة.')])) : null,
-    state.sent.length ? element('section', { class: 'box' }, element('h2', {}, 'وصلت من هذا الجهاز'),
-      ...state.sent.slice(0, 12).map((record) => row(record, true))) : null
+  const mine = state.sent.filter((r) => r.volunteerId === state.me?.id).length;
+  panel('صادر الاستمارات', 'كل استمارة تبقى محفوظة على هذا الجهاز لحد ما الخادم يأكد استلامها، حتى لو انعمل ريفرش أو دخل حساب ثاني.',
+    element('div', { class: 'actions' },
+      button('إرسال المعلّق الآن', () => { if (navigator.onLine) sync(); else toast('الجهاز بدون إنترنت.'); }, 'primary'),
+      state.me ? null : button('دخول المتطوع', () => { state.next = 'outbox'; display('login'); })),
+    element('p', { class: 'nowline' }, 'وصلت من هذا الجهاز: ' + state.sent.length + (state.me ? ' · منها بحسابك: ' + mine : '') + ' · بانتظار الإرسال: ' + state.pending.length),
+    element('section', { class: 'box' }, element('h2', {}, 'بانتظار الإرسال'),
+      ...(state.pending.length ? state.pending.map((record) => row(record, false)) : [element('p', {}, 'ماكو استمارات معلّقة.')])),
+    state.sent.length ? element('section', { class: 'box' }, element('h2', {}, 'وصلت من هذا الجهاز (آخر 40)'),
+      ...state.sent.slice(0, 40).map((record) => row(record, true))) : null
   );
 }
 
@@ -426,10 +511,22 @@ setInterval(() => { if (state.pending.length) sync(); }, 15000);
 
 paintCatalog();
 updateTop();
+// نطلب من المتصفح ما يمسح بيانات الموقع وقت ضيق المساحة
+navigator.storage?.persist?.().catch(() => {});
 db.then(async () => {
   state.me = await read('account', 'last') || null;
+  // الحساب اللي دخل قبل هذا التحديث ينحفظ بقائمة حسابات الجهاز
+  if (state.me) await write('account', (tx) => tx.objectStore('account').put(state.me, acctKey(state.me.id))).catch(() => {});
   await refresh();
   state.ready = true;
+  // إذا انعمل ريفرش بنص استمارة، نرجّعها بأجوبتها
+  const draft = loadDraft();
+  const open = draft && Date.now() - draft.ts < 12 * 3600e3 && activities.find((a) => a.id === draft.activity);
+  if (open && state.me) {
+    state.activity = open;
+    display('form');
+    toast('رجّعنا الاستمارة اللي ما كملت، بأجوبتها.');
+  }
   sync();
 }).catch(() => toast('التخزين المحلي غير متاح على هذا الجهاز.'));
 
